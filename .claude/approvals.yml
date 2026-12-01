@@ -1,0 +1,19 @@
+# Claude Approvals policy for apono-cli. Docs: https://code.claude.com/docs/en/approvals-policy
+#
+# OBSERVE ONLY: this file blocks nothing and approves nothing. Its one job is to have Claude review
+# the pull requests that the Renovate bot opens. Pull requests by people get no Claude review.
+# GitHub's own branch rule (one approval) still decides what can merge.
+version: 1
+mode: observe
+rules:
+  - purpose: "Every change takes one person who is not its author. This mirrors the branch rule on GitHub."
+    paths: ["**"]
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
+
+  - purpose: "Renovate's pull requests get Claude's review. The result changes nothing: one person still approves."
+    paths: ["**"]
+    if: "ALL pr/authors = bot:apono-renovate"
+    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] }
+    override:
+      # Reading the review is what starts it. A pass asks the same as the rule itself.
+      - { if: "claude/code_review = pass", verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors"] }] } }
