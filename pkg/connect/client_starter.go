@@ -3,10 +3,12 @@ package connect
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/apono-io/apono-cli/pkg/aponoapi"
 	"github.com/apono-io/apono-cli/pkg/clientapi"
+	"github.com/apono-io/apono-cli/pkg/credentials"
 	"github.com/apono-io/apono-cli/pkg/logshipping"
 	"github.com/apono-io/apono-cli/pkg/terminal"
 	"github.com/apono-io/apono-cli/pkg/utils"
@@ -36,6 +39,10 @@ const (
 	fieldExitCode        = "exit_code"
 )
 
+// cachedPasswordRead matches a launcher command that reads the session password from the plaintext cache,
+// for example: $(base64 -d -i ~/.apono/cache/postgresql-local-postgres-3c0e3f)
+var cachedPasswordRead = regexp.MustCompile(`\$\(base64 (?:-d|--decode)(?: -i)? ~/\.apono/cache/[A-Za-z0-9._-]+\)`)
+
 var missingClientMarkers = []string{
 	"command not found",
 	"no such file or directory",
@@ -48,6 +55,8 @@ type ClientStarter struct {
 	BuildTerminalLaunchCommand func(string) (string, error)
 	IsRunningInTerminal        func() bool
 	Report                     func(ctx context.Context, level, message string, fields map[string]string)
+	// ResolveSecret reads a zero-knowledge credential from its provider (1Password).
+	ResolveSecret credentials.Resolver
 
 	secrets []string
 }
@@ -61,7 +70,24 @@ func NewClientStarter() *ClientStarter {
 		Report: func(ctx context.Context, level, message string, fields map[string]string) {
 			logshipping.Report(ctx, logshipping.CallerCLI, level, message, fields)
 		},
+		ResolveSecret: credentials.Resolve,
 	}
+}
+
+// resolvePassword returns the session's password: from 1Password for zero-knowledge sessions,
+// otherwise from the local launcher cache as before.
+func (s *ClientStarter) resolvePassword(ctx context.Context, result *ClientFetchResult, sessionID string) (string, error) {
+	if credentials.IsZeroKnowledge(result.CredentialDelivery) {
+		if s.ResolveSecret == nil {
+			return "", errors.New("no resolver configured for zero-knowledge credentials")
+		}
+		pwd, err := s.ResolveSecret(ctx, result.CredentialDelivery)
+		if err != nil {
+			return "", fmt.Errorf("read from 1Password: %w", err)
+		}
+		return pwd, nil
+	}
+	return readCachedPassword(sessionID)
 }
 
 func (s *ClientStarter) resolveClients(ctx context.Context, apiClient *aponoapi.AponoClient, sessionID, clientID string, isTerminal bool, prefetched *ClientFetchResult) (*ClientFetchResult, error) {
@@ -83,6 +109,11 @@ func (s *ClientStarter) resolveClients(ctx context.Context, apiClient *aponoapi.
 
 func (s *ClientStarter) Start(cobraCmd *cobra.Command, apiClient *aponoapi.AponoClient, sessionID, clientID string, prefetched *ClientFetchResult) error {
 	ctx := cobraCmd.Context()
+	if apiClient != nil {
+		ctx = credentials.WithAccountLookup(ctx, func(ctx context.Context) (string, error) {
+			return aponoapi.GetOnePasswordAccount(ctx, apiClient)
+		})
+	}
 	isTerminal := s.IsRunningInTerminal()
 
 	s.reportLauncher(ctx, logshipping.LevelInfo, "launcher: starting", nil, sessionID, clientID, "", isTerminal)
@@ -125,7 +156,7 @@ func (s *ClientStarter) Start(cobraCmd *cobra.Command, apiClient *aponoapi.Apono
 	}
 
 	if strings.Contains(invocationCommand, passwordPlaceholder) {
-		pwd, readErr := readCachedPassword(sessionID)
+		pwd, readErr := s.resolvePassword(ctx, result, sessionID)
 		if readErr != nil {
 			s.reportLauncher(ctx, logshipping.LevelWarn, "launcher: resolve credentials failed", readErr, sessionID, clientID, launcherType, isTerminal)
 			return fmt.Errorf("resolve credentials: %w", readErr)
@@ -133,6 +164,20 @@ func (s *ClientStarter) Start(cobraCmd *cobra.Command, apiClient *aponoapi.Apono
 		encodedPwd := encodePassword(pwd, client.PasswordEncoding)
 		invocationCommand = strings.ReplaceAll(invocationCommand, passwordPlaceholder, encodedPwd)
 		s.secrets = []string{pwd, encodedPwd}
+	}
+
+	// Some launcher templates read the plaintext cache file in the shell instead of using the placeholder.
+	// With zero knowledge there is no cache file: feed the password from 1Password in its place.
+	if credentials.IsZeroKnowledge(result.CredentialDelivery) && cachedPasswordRead.MatchString(invocationCommand) {
+		pwd, readErr := s.resolvePassword(ctx, result, sessionID)
+		if readErr != nil {
+			s.reportLauncher(ctx, logshipping.LevelWarn, "launcher: resolve credentials failed", readErr, sessionID, clientID, launcherType, isTerminal)
+			return fmt.Errorf("resolve credentials: %w", readErr)
+		}
+		// base64 keeps any character in the password from breaking the shell quoting around it.
+		b64 := base64.StdEncoding.EncodeToString([]byte(pwd))
+		invocationCommand = cachedPasswordRead.ReplaceAllLiteralString(invocationCommand, "$(echo "+b64+" | base64 -d)")
+		s.secrets = []string{pwd, b64}
 	}
 
 	s.reportLauncher(ctx, logshipping.LevelInfo, "launcher: launching client", nil, sessionID, clientID, launcherType, isTerminal)
@@ -242,6 +287,11 @@ func (e *CredentialsAlreadyViewedError) Error() string {
 
 func CheckCredentialsConsumedElsewhere(result *ClientFetchResult, sessionID, clientID string) *CredentialsAlreadyViewedError {
 	if result.ConsumedBy == "" || result.ConsumedBy == aponoapi.ConsumedByAponoCli {
+		return nil
+	}
+	// Zero knowledge: the password is read from 1Password on every use, not a one-time copy from Apono,
+	// so another client having viewed it does not matter.
+	if credentials.IsZeroKnowledge(result.CredentialDelivery) {
 		return nil
 	}
 	return &CredentialsAlreadyViewedError{SessionID: sessionID, ClientName: clientDisplayName(result.Clients, clientID)}
