@@ -14,6 +14,7 @@ import (
 	"github.com/apono-io/apono-cli/pkg/aponoapi"
 	"github.com/apono-io/apono-cli/pkg/clientapi"
 	"github.com/apono-io/apono-cli/pkg/connect"
+	"github.com/apono-io/apono-cli/pkg/credentials"
 	"github.com/apono-io/apono-cli/pkg/styles"
 	"github.com/apono-io/apono-cli/pkg/utils"
 
@@ -98,25 +99,37 @@ func ExecuteAccessDetails(cobraCmd *cobra.Command, client *aponoapi.AponoClient,
 		return fmt.Errorf("error getting access details for session id %s: %w", session.Id, classifiedErr)
 	}
 
-	command, err := resolveKubeCliCommand(cobraCmd, client, session, accessDetails.GetCli())
-	if err != nil {
-		return err
-	}
-
-	return executeCommand(cobraCmd, command)
+	delivery := connect.SessionCredentialDelivery(accessDetails, session.Id)
+	return fillAndExecute(cobraCmd, client, session, accessDetails.GetCli(), delivery)
 }
 
-func ExecuteCliCommand(cobraCmd *cobra.Command, client *aponoapi.AponoClient, session *clientapi.AccessSessionClientModel, command string) error {
+// ExecuteCliCommand runs a session's cli command (interactive "Connect"). delivery is the session's
+// credential delivery; for zero knowledge the password is read from 1Password before running.
+func ExecuteCliCommand(cobraCmd *cobra.Command, client *aponoapi.AponoClient, session *clientapi.AccessSessionClientModel, command string, delivery *clientapi.CredentialDeliveryClientModel) error {
 	if err := checkCliExecutable(session); err != nil {
 		return err
 	}
+	return fillAndExecute(cobraCmd, client, session, command, delivery)
+}
 
-	command, err := resolveKubeCliCommand(cobraCmd, client, session, command)
+// fillAndExecute is shared by `access use --run` and the interactive "Connect" option.
+func fillAndExecute(cobraCmd *cobra.Command, client *aponoapi.AponoClient, session *clientapi.AccessSessionClientModel, command string, delivery *clientapi.CredentialDeliveryClientModel) error {
+	// Zero knowledge: the backend returns the command with a placeholder; fill it from 1Password, in memory only.
+	ctx := credentials.WithAccountLookup(cobraCmd.Context(), func(ctx context.Context) (string, error) {
+		return aponoapi.GetOnePasswordAccount(ctx, client)
+	})
+	cliCommand, secrets, err := credentials.FillCommand(ctx, delivery, command, credentials.Resolve)
 	if err != nil {
 		return err
 	}
 
-	return executeCommand(cobraCmd, command)
+	command, err = resolveKubeCliCommand(cobraCmd, client, session, cliCommand)
+	if err != nil {
+		return credentials.Redact(err, secrets)
+	}
+
+	// executeCommand puts the command in its error message; never let the resolved secret reach the terminal or logs.
+	return credentials.Redact(executeCommand(cobraCmd, command), secrets)
 }
 
 func ResetSessionCredentials(ctx context.Context, client *aponoapi.AponoClient, sessionID string) error {

@@ -45,7 +45,7 @@ func RunUseSessionInteractiveFlow(cmd *cobra.Command, client *aponoapi.AponoClie
 	if err != nil {
 		return err
 	}
-	result := connect.BuildClientFetchResult(details)
+	result := connect.BuildSessionClientFetchResult(details, session.Id)
 
 	connectWithAppAvailable := false
 	var guiTuiInstalled []clientapi.LauncherClientModel
@@ -66,7 +66,7 @@ func RunUseSessionInteractiveFlow(cmd *cobra.Command, client *aponoapi.AponoClie
 	switch accessMethod {
 	case selectors.ExecuteOption:
 		analytics.SendOptionSelectedEvent(cmd.Context(), analytics.ConnectToResourceFlow, analytics.SelectIDConnectOption, analytics.ConnectOptionConnect)
-		err = services.ExecuteCliCommand(cmd, client, session, details.GetCli())
+		err = services.ExecuteCliCommand(cmd, client, session, details.GetCli(), result.CredentialDelivery)
 		return PrintErrorConnectingSuggestionOnFailure(cmd, session, err)
 
 	case selectors.PrintOption:

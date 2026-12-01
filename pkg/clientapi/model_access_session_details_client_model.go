@@ -28,9 +28,24 @@ type AccessSessionDetailsClientModel struct {
 	CredentialsRotated bool                                        `json:"credentials_rotated"`
 	ConsumedBy         NullableString                              `json:"consumed_by,omitempty"`
 	Launchers          []LauncherClientModel                       `json:"launchers"`
+	CredentialDelivery NullableCredentialDeliveryClientModel       `json:"credential_delivery,omitempty"`
 }
 
 type _AccessSessionDetailsClientModel AccessSessionDetailsClientModel
+
+// GetCredentialDelivery returns the CredentialDelivery field value if set, nil otherwise.
+// POC (zero knowledge): hand-added until the OpenAPI spec is regenerated.
+func (o *AccessSessionDetailsClientModel) GetCredentialDelivery() *CredentialDeliveryClientModel {
+	if o == nil {
+		return nil
+	}
+	return o.CredentialDelivery.Get()
+}
+
+// SetCredentialDelivery sets the CredentialDelivery field.
+func (o *AccessSessionDetailsClientModel) SetCredentialDelivery(v CredentialDeliveryClientModel) {
+	o.CredentialDelivery.Set(&v)
+}
 
 // NewAccessSessionDetailsClientModel instantiates a new AccessSessionDetailsClientModel object
 // This constructor will assign default values to properties that have it defined,
@@ -357,6 +372,9 @@ func (o AccessSessionDetailsClientModel) ToMap() (map[string]interface{}, error)
 		toSerialize["consumed_by"] = o.ConsumedBy.Get()
 	}
 	toSerialize["launchers"] = o.Launchers
+	if o.CredentialDelivery.IsSet() {
+		toSerialize["credential_delivery"] = o.CredentialDelivery.Get()
+	}
 	return toSerialize, nil
 }
 
