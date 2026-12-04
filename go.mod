@@ -4,9 +4,9 @@ go 1.26.10
 
 require (
 	github.com/apono-io/apono-sdk-go v0.1.0-alpha9
-	github.com/charmbracelet/bubbles v0.21.1
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/bubbles/v2 v2.2.2
+	github.com/charmbracelet/bubbletea/v2 v2.2.0
+	github.com/charmbracelet/lipgloss/v2 v2.1.1
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.5.0
 	github.com/gookit/color v1.5.3
