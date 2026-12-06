@@ -153,6 +153,7 @@ func TestPOCConfig_errors(t *testing.T) {
 }
 
 func TestPOCForcedDelivery(t *testing.T) {
+	t.Setenv(pocForceEnv, "true")
 	writePOCConfig(t, map[string]any{
 		"account":                       "a",
 		"default_reference":             "op://x/y/z",
@@ -175,6 +176,16 @@ func TestPOCForcedDelivery(t *testing.T) {
 	t.Setenv(pocConfigEnv, filepath.Join(t.TempDir(), "missing.json"))
 	if POCForcedDelivery("postgresql-1") != nil {
 		t.Error("no POC config must keep today's behaviour")
+	}
+}
+
+func TestPOCForcedDelivery_ignoredWithoutOptIn(t *testing.T) {
+	writePOCConfig(t, map[string]any{"default_reference": "op://x/y/z", "force_zero_knowledge_sessions": []string{"*"}})
+	for _, value := range []string{"", "false", "1"} {
+		t.Setenv(pocForceEnv, value)
+		if d := POCForcedDelivery("postgresql-1"); d != nil {
+			t.Errorf("%s=%q: a non zero-knowledge session must keep today's behaviour, got %+v", pocForceEnv, value, d)
+		}
 	}
 }
 

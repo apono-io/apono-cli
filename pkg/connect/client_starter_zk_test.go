@@ -177,6 +177,7 @@ func TestSessionCredentialDelivery_serverWinsThenPOCSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("APONO_ZK_POC_CONFIG", pocConfig)
+	t.Setenv("APONO_ZK_POC_FORCE", "true")
 
 	fromServer := clientapi.AccessSessionDetailsClientModel{}
 	fromServer.SetCredentialDelivery(*zeroKnowledgeDelivery())
@@ -197,5 +198,66 @@ func TestSessionCredentialDelivery_serverWinsThenPOCSwitch(t *testing.T) {
 	t.Setenv("APONO_ZK_POC_CONFIG", filepath.Join(t.TempDir(), "missing.json"))
 	if got := SessionCredentialDelivery(&plain, "sess-1"); got != nil {
 		t.Errorf("without server delivery or POC config, keep today's behaviour, got %+v", got)
+	}
+}
+
+// A customer without zero knowledge: no credential_delivery from the server. Even with a zk-poc.json
+// forcing every session, nothing changes unless APONO_ZK_POC_FORCE=true.
+func TestSessionCredentialDelivery_nonZeroKnowledgeUnchanged(t *testing.T) {
+	pocConfig := filepath.Join(t.TempDir(), "zk-poc.json")
+	if err := os.WriteFile(pocConfig, []byte(`{"default_reference":"op://x/y/z","force_zero_knowledge_sessions":["*"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APONO_ZK_POC_CONFIG", pocConfig)
+	t.Setenv("APONO_ZK_POC_FORCE", "")
+
+	plain := clientapi.AccessSessionDetailsClientModel{}
+	if got := SessionCredentialDelivery(&plain, "sess-1"); got != nil {
+		t.Errorf("non zero-knowledge session must not get a delivery, got %+v", got)
+	}
+	if result := BuildSessionClientFetchResult(&plain, "sess-1"); result.CredentialDelivery != nil {
+		t.Errorf("interactive path must not get a delivery, got %+v", result.CredentialDelivery)
+	}
+}
+
+// Without zero knowledge the launcher reads the password from the local cache exactly as before,
+// and never calls the 1Password resolver.
+func TestStart_nonZeroKnowledge_readsCacheAsBefore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sessionID := "postgresql-1"
+	if err := os.MkdirAll(filepath.Join(home, ".apono", "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".apono", "cache", sessionID), []byte(base64.StdEncoding.EncodeToString([]byte("cached-pwd"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	client := clientapi.LauncherClientModel{
+		Id:                "psql",
+		LauncherType:      ClientKindTUI,
+		InvocationCommand: "psql password=" + credentials.PasswordPlaceholder,
+	}
+	var runs []runShellCall
+	s := &ClientStarter{
+		FetchClients: func(_ context.Context, _ *aponoapi.AponoClient, _ string) (*ClientFetchResult, error) {
+			return &ClientFetchResult{Clients: []clientapi.LauncherClientModel{client}, ConsumedBy: aponoapi.ConsumedByAponoCli}, nil
+		},
+		RunShellCommand: func(_ *cobra.Command, combined string) (int, string, error) {
+			runs = append(runs, runShellCall{combined: combined})
+			return 0, "", nil
+		},
+		BuildTerminalLaunchCommand: func(command string) (string, error) { return command, nil },
+		IsRunningInTerminal:        func() bool { return true },
+		ResolveSecret: func(context.Context, *clientapi.CredentialDeliveryClientModel) (string, error) {
+			t.Fatal("1Password must not be called for a non zero-knowledge session")
+			return "", nil
+		},
+	}
+	if err := s.Start(newCobraCmd(), nil, sessionID, "psql", nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if len(runs) != 1 || !strings.Contains(runs[0].combined, "cached-pwd") {
+		t.Fatalf("expected the cached password in the launched command, got %+v", runs)
 	}
 }

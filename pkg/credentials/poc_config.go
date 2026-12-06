@@ -20,6 +20,9 @@ import (
 const (
 	pocConfigEnv      = "APONO_ZK_POC_CONFIG"
 	pocConfigFileName = "zk-poc.json"
+	// pocForceEnv must be "true" for force_zero_knowledge_sessions to apply. Without it, a session the
+	// server does not mark as zero knowledge behaves exactly as before, whatever zk-poc.json says.
+	pocForceEnv = "APONO_ZK_POC_FORCE"
 )
 
 // pocConfig is ~/.apono/zk-poc.json:
@@ -35,12 +38,17 @@ type pocConfig struct {
 	References       map[string]string `json:"references"`
 	// ForceZeroKnowledgeSessions treats these session ids as zero knowledge even when the server
 	// does not send credential_delivery (accounts without zero knowledge). "*" means every session.
+	// Ignored unless APONO_ZK_POC_FORCE=true.
 	// The session id is used as the external credential id, so "references" can be keyed by it.
 	ForceZeroKnowledgeSessions []string `json:"force_zero_knowledge_sessions"`
 }
 
 // POCForcedDelivery returns a zero-knowledge delivery for sessionID when the POC config forces it, else nil.
+// It applies only when APONO_ZK_POC_FORCE=true, so non zero-knowledge customers are never affected.
 func POCForcedDelivery(sessionID string) *clientapi.CredentialDeliveryClientModel {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv(pocForceEnv)), "true") {
+		return nil
+	}
 	cfg, err := loadPOCConfig()
 	if err != nil {
 		return nil
