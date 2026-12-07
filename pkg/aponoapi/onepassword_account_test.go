@@ -38,6 +38,26 @@ func userSessionBody(accountUUID, signInDomain string) string {
 		`"federated":true,"sign_in_domain":` + quoteOrNull(signInDomain) + `}`
 }
 
+func newUserSessionServer(t *testing.T, responses []userSessionResponse, requests *atomic.Int32) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != userSessionPath {
+			http.NotFound(w, r)
+			return
+		}
+		index := int(requests.Add(1)) - 1
+		response := responses[min(index, len(responses)-1)]
+		if response.errorCode != "" {
+			w.Header().Set(errorCodeHeader, response.errorCode)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(response.status)
+		_, _ = w.Write([]byte(response.body))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
 func TestGetOnePasswordAccount(t *testing.T) {
 	found := func(accountUUID, signInDomain string) userSessionResponse {
 		return userSessionResponse{status: http.StatusOK, body: userSessionBody(accountUUID, signInDomain)}
@@ -107,21 +127,7 @@ func TestGetOnePasswordAccount(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != userSessionPath {
-					http.NotFound(w, r)
-					return
-				}
-				index := int(requests.Add(1)) - 1
-				response := tt.responses[min(index, len(tt.responses)-1)]
-				if response.errorCode != "" {
-					w.Header().Set(errorCodeHeader, response.errorCode)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(response.status)
-				_, _ = w.Write([]byte(response.body))
-			}))
-			defer server.Close()
+			server := newUserSessionServer(t, tt.responses, &requests)
 
 			serverURL, err := url.Parse(server.URL)
 			if err != nil {
