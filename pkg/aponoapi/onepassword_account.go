@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 )
 
@@ -17,9 +16,6 @@ type userSessionOnePassword struct {
 }
 
 func GetOnePasswordAccount(ctx context.Context, client *AponoClient) (string, error) {
-	client.onePasswordAccountMu.Lock()
-	defer client.onePasswordAccountMu.Unlock()
-
 	if client.onePasswordAccount != "" {
 		return client.onePasswordAccount, nil
 	}
@@ -29,13 +25,8 @@ func GetOnePasswordAccount(ctx context.Context, client *AponoClient) (string, er
 		return "", fmt.Errorf("failed to get the 1Password account from Apono: %w", err)
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read the user session from Apono: %w", err)
-	}
-
 	var session userSessionOnePassword
-	if err = json.Unmarshal(body, &session); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&session); err != nil {
 		return "", fmt.Errorf("failed to parse the user session from Apono: %w", err)
 	}
 

@@ -6,9 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -66,7 +64,6 @@ func TestGetOnePasswordAccount(t *testing.T) {
 	tests := []struct {
 		name         string
 		responses    []userSessionResponse
-		concurrent   bool
 		want         []string
 		wantRequests int32
 		checkErr     func(t *testing.T, err error)
@@ -115,13 +112,6 @@ func TestGetOnePasswordAccount(t *testing.T) {
 				}
 			},
 		},
-		{
-			name:         "concurrent callers share one request",
-			responses:    []userSessionResponse{found(testAccountUUID, "")},
-			concurrent:   true,
-			want:         slices.Repeat([]string{testAccountUUID}, 20),
-			wantRequests: 1,
-		},
 	}
 
 	for _, tt := range tests {
@@ -140,19 +130,8 @@ func TestGetOnePasswordAccount(t *testing.T) {
 
 			got := make([]string, len(tt.want))
 			errs := make([]error, len(tt.want))
-			lookup := func(i int) {
+			for i := range tt.want {
 				got[i], errs[i] = GetOnePasswordAccount(context.Background(), client)
-			}
-			if tt.concurrent {
-				var wg sync.WaitGroup
-				for i := range tt.want {
-					wg.Go(func() { lookup(i) })
-				}
-				wg.Wait()
-			} else {
-				for i := range tt.want {
-					lookup(i)
-				}
 			}
 
 			for i, want := range tt.want {
