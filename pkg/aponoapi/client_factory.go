@@ -29,6 +29,8 @@ type AponoClient struct {
 	*apono.APIClient
 	ClientAPI *clientapi.APIClient
 	Session   *Session
+
+	onePasswordAccount string
 }
 
 type Session struct {
