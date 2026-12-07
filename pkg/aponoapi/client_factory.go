@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sync"
 
 	"github.com/apono-io/apono-sdk-go"
 	"golang.org/x/oauth2"
@@ -29,6 +30,9 @@ type AponoClient struct {
 	*apono.APIClient
 	ClientAPI *clientapi.APIClient
 	Session   *Session
+
+	onePasswordAccountMu sync.Mutex
+	onePasswordAccount   string
 }
 
 type Session struct {
