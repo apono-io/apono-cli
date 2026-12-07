@@ -46,9 +46,6 @@ jobs:
           name: coverage
           path: coverage.*
 
-      # No signing here on purpose: this job runs pull request code and its
-      # dependencies, so the release signing key must never be loaded into it.
-      # Only Release.yml signs.
       - run: goreleaser release --clean --snapshot --skip=sign
 
       - name: Upload dist

@@ -10,8 +10,6 @@ permissions:
 
 jobs:
   goreleaser:
-    # The signing key and the tap publisher key belong to this environment, so
-    # only this job can read them and its protection rules decide who can run it.
     environment: release
     permissions:
       contents: write
