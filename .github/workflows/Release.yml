@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   goreleaser:
+    environment: release
     permissions:
       contents: write
-      packages: write
     runs-on: ubuntu-22.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
